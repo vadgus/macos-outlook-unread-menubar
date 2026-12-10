@@ -17,18 +17,11 @@ jobs:
   build-and-test:
     runs-on: macos-latest
     steps:
-      # The repository uses SHA-256 object names; actions/checkout initialises a SHA-1
-      # repository and cannot fetch them, so the checkout is done by hand.
+      # Checkout v6.0.3 detects the repository's SHA-256 object format before initialising Git.
       - name: Check out
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init --quiet --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
-          git -c http.extraheader="$auth" fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
-          git checkout --quiet --detach FETCH_HEAD
-          git log -1 --format='%h %s'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
 
       - name: Tests
         run: ./test.sh

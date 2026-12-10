@@ -1,3 +1,5 @@
 .DS_Store
 *.app/
 .build/
+unread.json
+status.json

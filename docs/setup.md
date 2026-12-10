@@ -15,9 +15,9 @@ Step-by-step installation and configuration of `macos-outlook-unread-menubar`. T
 
 ## Requirements
 
-- macOS 14.5 or later, which the Swift 6 compiler of the Command Line Tools needs.
-- Xcode Command Line Tools: `xcode-select --install`. Only `swiftc` is used; Xcode itself is
-  not needed.
+- macOS 14.5 or later.
+- Xcode Command Line Tools (`xcode-select --install`) for the Swift 6 compiler and a version of
+  Git that supports this SHA-256 repository (2.29 or later).
 - OneDrive for Mac, signed in to your work or school account and syncing.
 - Power Automate (make.powerautomate.com) with the **Office 365 Outlook** and
   **OneDrive for Business** connectors. Both are standard connectors included with Microsoft 365,
@@ -26,12 +26,21 @@ Step-by-step installation and configuration of `macos-outlook-unread-menubar`. T
 
 ## 1. Create the data file in OneDrive
 
-In your OneDrive, create a folder `macos-outlook-unread-menubar` (anywhere, for example under
-`Apps/`) and in it a file `unread.json` containing:
+In Finder, open your OneDrive folder (OneDrive in the sidebar) and create a folder
+`macos-outlook-unread-menubar` anywhere in it. Create `unread.json` containing `{}` in that
+folder, for example in Terminal: type `cd `, drag the folder onto the Terminal window, press
+Return, then run:
 
-```json
-{}
+```bash
+printf '%s\n' '{}' > unread.json
 ```
+
+OneDrive on the web works too: create the folder there, then **New → Text document** with `{}`,
+renamed to `unread.json`. The app still needs OneDrive for Mac to sync the file to this Mac.
+
+Keep the folder private: in OneDrive, **Manage access** for the folder should show only your
+account and no sharing links. The flow writes your mailbox address, account ID and Inbox folder
+ID to the file.
 
 The flow overwrites this file on every run; it only has to exist so that the flow can select it.
 
@@ -75,9 +84,10 @@ menu states the interval correctly.
 
 ![Working hours step](images/04-working-hours.png)
 
-The answer carries your working days, start and end time and time zone, as set in Outlook
-(Calendar → Work hours). The connector refuses the direct endpoint `/me/mailboxSettings`
-and accepts `getSchedule`. Working hours are independent of the requested window.
+Microsoft Graph's `getSchedule` returns your working days and time zone, with one start and end
+time for all working days. Per-day working hours set in Outlook are not supported. The connector
+refuses `/me/mailboxSettings` and accepts `getSchedule`. Working hours are independent of the
+requested window.
 The answer's `scheduleItems` array is empty unless a calendar event overlaps 00:00–00:05 UTC
 on 1 January 2000. If one does, **Update file** copies its returned details, which can include
 the subject and location, into `unread.json`.
@@ -145,8 +155,10 @@ Notes on the designer:
    }
    ```
 
-A Windows time zone name such as `W. Europe Standard Time` is expected: the app maps it to the
-IANA zone with the ICU library that ships with macOS.
+Check that `daysOfWeek`, `startTime`, `endTime` and `timeZone` in `unread.json` match the
+schedule you want the app to use before installing. A Windows time zone name such as
+`W. Europe Standard Time` is expected. The app maps it to the IANA zone with the ICU library
+that ships with macOS.
 
 Optionally rename the two connections the flow created (Power Automate → **Connections** →
 **⋮ → Rename**), for example to `Office 365 Outlook (macos-outlook-unread-menubar)`, so they are
@@ -191,7 +203,7 @@ easy to recognise later.
    20 minutes for a new count after Outlook quits. These checks also apply outside working hours.
 
 The app has no Dock icon and no window, so it does not appear in the Dock or in app switchers.
-It uses no network and no credentials of its own.
+It makes no network requests and uses no credentials.
 
 ## What the menu bar shows
 
@@ -220,6 +232,10 @@ deliberately has no access to Microsoft 365.
 To update, pull and run `install.sh` again with the same path. The app is signed locally, so
 macOS treats every new build as a new app and asks for OneDrive file access again. The installed
 version: `…/macos-outlook-unread-menubar --version`, or **Get Info** on the app in Finder.
+
+If you move or rename the folder within your OneDrive, run `install.sh` again with the new local
+path to `unread.json`. The LaunchAgent stores the absolute path. The flow keeps working because
+it uses the file ID.
 
 To remove the app and its LaunchAgent:
 
@@ -252,8 +268,8 @@ Start with `--status` (see step 3.4): it prints what the app shows and why.
   tccutil reset FileProviderDomain local.macos-outlook-unread-menubar
   ./install.sh "<path to unread.json>"
   ```
-- **Nothing in the menu bar during working hours**: check the working hours in Outlook and that
-  the item is allowed in System Settings → Menu Bar.
+- **Nothing in the menu bar during working hours**: check the working hours in `unread.json`
+  and that the item is allowed in System Settings → Menu Bar.
 - **`…` does not go away**: Outlook is still running; closing its window is not enough, quit it
   with ⌘Q. The next count must come from a flow run that started after the quit and later than
   the last run the app had already seen. After 20 minutes without one, the app shows the last

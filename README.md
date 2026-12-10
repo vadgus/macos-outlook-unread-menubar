@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Shows the number of unread messages in your Outlook (Microsoft 365) Inbox in the macOS menu bar,
-during the working hours set in Outlook. Outlook does not need to run.
+during the working hours returned by Microsoft Graph. Outlook does not need to run.
 
 | Light | Dark |
 | --- | --- |
@@ -19,7 +19,7 @@ during the working hours set in Outlook. Outlook does not need to run.
 What the item shows:
 
 - **✉ 2**: two unread messages in the Inbox. `0` is shown too, so you can see the counter works.
-- **✉ …**: Outlook is running, or was just quit and fresh data has not arrived yet, so a count
+- **✉ …**: Outlook is in use, or was just quit and fresh data has not arrived yet, so a count
   from before you read your mail is not shown as current.
 - **✉ 2?**: the count has not been updated for 20 minutes.
 - **✉ ?**: the app cannot read its data; the menu says why.
@@ -39,7 +39,7 @@ Power Automate flow ──every 5 min──▶ unread.json in OneDrive ──One
   tenant: the mailbox is read by a Power Automate flow under your own account, with standard
   connectors.
 - No Xcode: the app is a small Swift program built with the Command Line Tools.
-- The app has no network access and no credentials; it only reads the one file OneDrive syncs.
+- The app makes no network requests and uses no credentials. It reads the file OneDrive syncs.
 
 ## Setup with an AI agent
 
@@ -54,10 +54,12 @@ the agent your mail address and click **Allow** once when macOS asks about OneDr
 
 ## Setup by hand
 
-You need macOS 14.5+, the Xcode Command Line Tools, OneDrive for Mac with your work or school
-account, and Power Automate.
+You need macOS 14.5+, OneDrive for Mac with your work or school account, and Power Automate.
+You also need Git 2.29 or later for this SHA-256 repository and the Swift 6 compiler. The Xcode
+Command Line Tools include both.
 
-1. **OneDrive**: create `macos-outlook-unread-menubar/unread.json` containing `{}`.
+1. In a private OneDrive folder named `macos-outlook-unread-menubar`, create `unread.json`
+   containing `{}`.
 2. **Power Automate**: create a scheduled flow that every 5 minutes reads your working hours and
    the Inbox unread count from Outlook and writes both into that file.
 3. **Mac**: clone this repository and run
@@ -77,11 +79,15 @@ To remove the app: `./uninstall.sh`.
 ## Limitations
 
 - Counts the whole Inbox (Focused and Other), not its subfolders.
+- Microsoft Graph's `getSchedule` returns one start and end time for all working days.
+  Per-day working hours set in Outlook are not supported. Check the returned working hours in
+  `unread.json` after the test run, before installing.
 - Your organisation must allow Power Automate with the Office 365 Outlook and OneDrive for
   Business connectors.
 - The count may lag behind Outlook by up to about seven minutes: the flow runs every five
   minutes, then OneDrive syncs the file to the Mac.
-- While Outlook runs the item shows `…`; closing its window is not enough, quit it with ⌘Q.
+- After Outlook comes to the front, quit it with ⌘Q for the counter to resume. While the counter
+  is running, it ignores background launches of Outlook by macOS until Outlook comes to the front.
 - The app is signed locally, so macOS asks for OneDrive access again after every rebuild.
 - Tested on macOS 27.2 on Apple silicon; the interface is in English.
 
