@@ -23,7 +23,7 @@ APP="$HOME/Applications/$NAME.app"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 mkdir -p "$APP/Contents/MacOS" "$HOME/Library/LaunchAgents"
-swiftc -O -swift-version 5 -o "$APP/Contents/MacOS/$NAME" "$HERE/main.swift"
+swiftc -O -swift-version 5 -o "$APP/Contents/MacOS/$NAME" "$HERE"/Sources/*.swift
 
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

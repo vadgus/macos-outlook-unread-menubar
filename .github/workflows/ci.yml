@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests
+        run: ./test.sh
+
+      - name: Build the app
+        run: swiftc -O -swift-version 5 -o .build/macos-outlook-unread-menubar Sources/*.swift
+
+      - name: Check the scripts
+        run: zsh -n install.sh uninstall.sh test.sh

@@ -1,12 +1,8 @@
 // macos-outlook-unread-menubar: the number of unread Outlook Inbox messages in the menu bar.
 //
-// A Power Automate flow runs every hour and writes unread.json to OneDrive:
-//   unread.unreadItemCount                       unread messages in the Inbox
-//   checked                                      when the flow ran (UTC)
-//   workingHours.value[0].workingHours           working days, hours and time zone from Outlook
-// OneDrive syncs the file to this Mac. This app only reads it, once a minute and after wake:
-// during the Outlook working hours it shows an envelope with the number (0 included),
-// at any other time it shows nothing.
+// OneDrive syncs unread.json (see Core.swift) to this Mac. This app only reads it, once a minute
+// and after wake: during the Outlook working hours it shows an envelope with the number
+// (0 included), "…" while Outlook is in use, and nothing outside working hours.
 //
 // Usage: macos-outlook-unread-menubar <path to the synced unread.json>   (install.sh passes it)
 
@@ -14,73 +10,10 @@ import AppKit
 import os
 
 let bundleID = "local.macos-outlook-unread-menubar"
+let outlookBundleID = "com.microsoft.Outlook"
 let dataPath: String? = CommandLine.arguments.dropFirst().first { !$0.hasPrefix("-") }
 let dataFile = URL(fileURLWithPath: ((dataPath ?? "") as NSString).expandingTildeInPath)
-// How often the flow runs, and how old its result may get before the number is marked "?".
-let flowInterval: TimeInterval = 5 * 60
-let staleAfter: TimeInterval = 20 * 60
-let outlookBundleID = "com.microsoft.Outlook"
 let log = Logger(subsystem: bundleID, category: "app")
-
-struct WorkingHours: Codable, Equatable {
-    var days: [String]      // "monday" ... "sunday", as Outlook writes them
-    var startMinute: Int    // minutes after midnight, in timeZone
-    var endMinute: Int
-    var timeZone: String    // IANA identifier
-
-    func contains(_ date: Date) -> Bool {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
-        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: date)
-        let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        guard let weekday = parts.weekday, days.contains(names[weekday - 1]) else { return false }
-        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-        return startMinute <= minute && minute < endMinute
-    }
-}
-
-struct Snapshot {
-    var unread: Int?
-    var checked: Date?
-    var hours: WorkingHours?
-}
-
-enum ReadError: Error { case unreadable(String), malformed(String) }
-
-/// Outlook may give a Windows time zone name ("W. Europe Standard Time"); ICU in macOS maps it to IANA.
-func ianaTimeZone(_ name: String) -> String {
-    if TimeZone(identifier: name) != nil { return name }
-    typealias Mapper = @convention(c) (
-        UnsafePointer<UInt16>, Int32, UnsafePointer<CChar>?, UnsafeMutablePointer<UInt16>, Int32,
-        UnsafeMutablePointer<Int32>
-    ) -> Int32
-    guard let icu = dlopen("/usr/lib/libicucore.A.dylib", RTLD_LAZY),
-          let symbol = dlsym(icu, "ucal_getTimeZoneIDForWindowsID") else {
-        return TimeZone.current.identifier
-    }
-    let mapper = unsafeBitCast(symbol, to: Mapper.self)
-    let windowsName = Array(name.utf16)
-    var result = [UInt16](repeating: 0, count: 64)
-    var status: Int32 = 0
-    let length = mapper(windowsName, Int32(windowsName.count), nil, &result, 64, &status)
-    guard status <= 0, length > 0 else { return TimeZone.current.identifier }
-    let identifier = String(utf16CodeUnits: result, count: Int(length))
-    return TimeZone(identifier: identifier) != nil ? identifier : TimeZone.current.identifier
-}
-
-func minutes(_ time: String?) -> Int? {
-    guard let time else { return nil }
-    let parts = time.split(separator: ":")
-    guard parts.count >= 2, let hours = Int(parts[0]), let mins = Int(parts[1]) else { return nil }
-    return hours * 60 + mins
-}
-
-func parseDate(_ text: String?) -> Date? {
-    guard let text else { return nil }
-    // Power Automate writes 7 fraction digits, which ISO8601DateFormatter does not accept.
-    let trimmed = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: trimmed)
-}
 
 /// Reads the file the way File Provider (OneDrive) expects, so a cloud-only file is downloaded first.
 func readFileData() throws -> Data {
@@ -107,23 +40,7 @@ func readSnapshot() throws -> Snapshot {
         } ?? ""
         throw ReadError.unreadable("\(nsError.domain) \(nsError.code)\(underlying)")
     }
-    guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        throw ReadError.malformed("not JSON")
-    }
-    var snapshot = Snapshot()
-    snapshot.unread = (root["unread"] as? [String: Any])?["unreadItemCount"] as? Int
-    snapshot.checked = parseDate(root["checked"] as? String)
-    if let schedules = (root["workingHours"] as? [String: Any])?["value"] as? [[String: Any]],
-       let hours = schedules.first?["workingHours"] as? [String: Any],
-       let days = hours["daysOfWeek"] as? [String],
-       let start = minutes(hours["startTime"] as? String),
-       let end = minutes(hours["endTime"] as? String) {
-        let zone = (hours["timeZone"] as? [String: Any])?["name"] as? String ?? ""
-        snapshot.hours = WorkingHours(
-            days: days.map { $0.lowercased() }, startMinute: start, endMinute: end,
-            timeZone: ianaTimeZone(zone))
-    }
-    return snapshot
+    return try parseSnapshot(data)
 }
 
 final class Controller: NSObject {
@@ -201,7 +118,7 @@ final class Controller: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
             guard self.reading, Date().timeIntervalSince(started) >= 30,
                   self.knownHours?.contains(Date()) ?? true, !self.outlookInUse else { return }
-            self.show(title: " ?", info: "Waiting for OneDrive (file access or download)")
+            self.show(Display(visible: true, title: " ?", info: "Waiting for OneDrive (file access or download)"))
         }
     }
 
@@ -224,7 +141,6 @@ final class Controller: NSObject {
     private var outlookInUse: Bool { outlookUsed && outlookIsOpen }
 
     private func render(_ outcome: Result<Snapshot, Error>) {
-        let now = Date()
         var snapshot: Snapshot?
         var problem: String?
         switch outcome {
@@ -238,52 +154,23 @@ final class Controller: NSObject {
             problem = "The file in OneDrive is malformed"
             note("cannot parse \(dataFile.path): \(error)")
         }
-
-        guard let hours = knownHours else {
-            // Never read the working hours: show the problem rather than nothing.
-            show(title: " ?", info: problem ?? "No working hours yet")
-            return
-        }
-        guard hours.contains(now) else {
-            item.isVisible = false
-            note("hidden: outside working hours")
-            return
-        }
-        guard !outlookInUse else {
-            // Mail is being read right now; the last count may already be out of date.
-            show(title: " …", info: "Outlook is open; the count returns after it is closed")
-            return
-        }
-        guard let snapshot, let unread = snapshot.unread else {
-            show(title: " ?", info: problem ?? "No unread count yet")
-            return
-        }
-        let checked = snapshot.checked
-        if let closed = outlookClosedAt {
-            if let checked, checked > closed {
-                outlookClosedAt = nil
-            } else if now.timeIntervalSince(closed) < staleAfter {
-                show(title: " …", info: "Updating after Outlook was closed")
-                return
-            }
-        }
-        let stale = checked.map { now.timeIntervalSince($0) > staleAfter } ?? true
-        let status = checked.map { checked in
-            "Checked at \(clock(checked))"
-                + (stale ? ", not updated since" : ", next around \(clock(checked + flowInterval))")
-        }
-        show(title: " \(unread)\(stale ? "?" : "")", info: status ?? "Check time unknown")
+        let result = display(
+            snapshot: snapshot, problem: problem, hours: knownHours, now: Date(),
+            outlookInUse: outlookInUse, outlookClosedAt: outlookClosedAt,
+            clock: { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) })
+        if result.outlookCloseSettled { outlookClosedAt = nil }
+        show(result)
     }
 
-    private func clock(_ date: Date) -> String {
-        DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
-    }
-
-    private func show(title: String, info text: String) {
-        item.button?.title = title
-        info.title = text
-        item.isVisible = true
-        note("shown:\(title) | \(text)")
+    private func show(_ display: Display) {
+        item.isVisible = display.visible
+        guard display.visible else {
+            note("hidden")
+            return
+        }
+        item.button?.title = display.title
+        info.title = display.info
+        note("shown:\(display.title) | \(display.info)")
     }
 
     private func note(_ message: String) {
@@ -293,7 +180,7 @@ final class Controller: NSObject {
     }
 
     @objc func openOutlook() {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.Outlook") {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: outlookBundleID) {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
     }

@@ -55,7 +55,7 @@ Microsoft Graph and writes them to `unread.json`. When finished it has four step
    ![Recurrence trigger settings](images/03-recurrence.png)
 
 Five minutes is how long the counter may lag behind after you read mail. A shorter interval
-works too (see [Cost](#cost)); if you change it, change `flowInterval` in `main.swift` as well,
+works too (see [Cost](#cost)); if you change it, change `flowInterval` in `Sources/Core.swift` as well,
 so that the menu predicts the next check correctly.
 
 ### 2.2 Step "Working hours"
