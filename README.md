@@ -16,9 +16,9 @@ Power Automate flow ──every 5 min──▶ unread.json in OneDrive ──One
 ```
 
 In the menu bar you get an envelope with the count (`0` included) during working hours and
-nothing outside them. While Outlook is open the counter steps aside, and after you close
-Outlook it shows `…` until fresh data arrives, so you never see a count from before you read
-your mail. A `?` marks data that has stopped updating.
+nothing outside them. While you have Outlook open the count is replaced by `…`, and after you
+close Outlook it stays `…` until fresh data arrives, so you never see a count from before you
+read your mail. A `?` marks data that has stopped updating.
 
 ## Setup
 

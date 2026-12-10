@@ -135,6 +135,9 @@ final class Controller: NSObject {
     private var reading = false
     // Mail may have been read in Outlook: the number before this moment is not trusted.
     private var outlookClosedAt: Date?
+    // Outlook came to the front since it started. macOS sometimes starts Outlook in the
+    // background for a few seconds; such runs do not touch the count.
+    private var outlookUsed = false
     // Working hours from the last good read, so a sync hiccup does not lose them.
     private var knownHours: WorkingHours? {
         get {
@@ -170,9 +173,10 @@ final class Controller: NSObject {
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(
             self, selector: #selector(refresh), name: NSWorkspace.didWakeNotification, object: nil)
-        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             workspace.addObserver(self, selector: #selector(appChanged(_:)), name: name, object: nil)
         }
+        outlookUsed = outlookIsOpen  // already open at login or after reinstall: assume it is in use
         let timer = Timer.scheduledTimer(
             timeInterval: 60, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
         timer.tolerance = 10
@@ -196,7 +200,7 @@ final class Controller: NSObject {
         // the old number must not stay on screen as if it were current meanwhile.
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
             guard self.reading, Date().timeIntervalSince(started) >= 30,
-                  self.knownHours?.contains(Date()) ?? true, !self.outlookIsOpen else { return }
+                  self.knownHours?.contains(Date()) ?? true, !self.outlookInUse else { return }
             self.show(title: " ?", info: "Waiting for OneDrive (file access or download)")
         }
     }
@@ -204,8 +208,11 @@ final class Controller: NSObject {
     @objc func appChanged(_ notification: Notification) {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
         guard app?.bundleIdentifier == outlookBundleID else { return }
-        if notification.name == NSWorkspace.didTerminateApplicationNotification {
-            outlookClosedAt = Date()
+        if notification.name == NSWorkspace.didActivateApplicationNotification {
+            outlookUsed = true
+        } else {
+            if outlookUsed { outlookClosedAt = Date() }
+            outlookUsed = false
         }
         refresh()
     }
@@ -213,6 +220,8 @@ final class Controller: NSObject {
     private var outlookIsOpen: Bool {
         NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == outlookBundleID }
     }
+
+    private var outlookInUse: Bool { outlookUsed && outlookIsOpen }
 
     private func render(_ outcome: Result<Snapshot, Error>) {
         let now = Date()
@@ -240,10 +249,9 @@ final class Controller: NSObject {
             note("hidden: outside working hours")
             return
         }
-        guard !outlookIsOpen else {
-            // Outlook shows the real number itself; ours may already be out of date.
-            item.isVisible = false
-            note("hidden: Outlook is open")
+        guard !outlookInUse else {
+            // Mail is being read right now; the last count may already be out of date.
+            show(title: " …", info: "Outlook is open; the count returns after it is closed")
             return
         }
         guard let snapshot, let unread = snapshot.unread else {

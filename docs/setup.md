@@ -37,14 +37,22 @@ The flow overwrites this file on every run; it only has to exist so that the flo
 ## 2. Create the Power Automate flow
 
 The flow runs every five minutes under your account, reads two things from Outlook through
-Microsoft Graph and writes them to `unread.json`.
+Microsoft Graph and writes them to `unread.json`. When finished it has four steps:
+
+![The finished flow: Recurrence, Working hours, Unread, Update file](images/02-flow-overview.png)
 
 ### 2.1 Trigger
 
 1. In Power Automate: **Create → Scheduled cloud flow**.
 2. Flow name: `macos-outlook-unread-menubar`. Repeat every **5 Minute**. **Create**.
+
+   ![Build a scheduled cloud flow dialog](images/01-new-scheduled-flow.png)
+
 3. Open the **Recurrence** trigger and set **Start time** to a round time such as
-   `2026-01-01T00:00:00Z`, so that the runs fall on :00, :05, :10 and so on.
+   `2026-01-01T00:00:00Z`, so that the runs fall on :00, :05, :10 and so on. The time zone does
+   not matter for a five-minute interval.
+
+   ![Recurrence trigger settings](images/03-recurrence.png)
 
 Five minutes is how long the counter may lag behind after you read mail. A shorter interval
 works too (see [Cost](#cost)); if you change it, change `flowInterval` in `main.swift` as well,
@@ -63,6 +71,8 @@ so that the menu predicts the next check correctly.
      ```
    - Content-Type: `application/json`
 
+![Working hours step](images/04-working-hours.png)
+
 The answer carries your working days, start and end time and time zone, as set in Outlook
 (Calendar → Work hours). The direct endpoint `/me/mailboxSettings` is refused by this connector;
 `getSchedule` is allowed. The fixed half-hour window in the past only keeps the answer small and
@@ -75,6 +85,8 @@ does not affect the working hours.
 3. Parameters:
    - URI: `https://graph.microsoft.com/v1.0/me/mailFolders/inbox?$select=unreadItemCount`
    - Method: `GET`
+
+![Unread step](images/05-unread.png)
 
 ### 2.4 Step "Update file"
 
@@ -91,6 +103,12 @@ does not affect the working hours.
      and choose **Body** under the step of that name.
    - `[utcNow()]`: click the **fx** icon, type `utcNow()`, click **Add**.
 
+   ![Lightning picker with the Body of Unread and Working hours](images/07-dynamic-content.png)
+
+   The step when finished (your file shows in **File**):
+
+   ![Update file step](images/06-update-file.png)
+
 Notes on the designer:
 
 - Insert step outputs with the lightning picker rather than typing `body('...')` by hand. Until
@@ -103,6 +121,9 @@ Notes on the designer:
 
 1. **Save**.
 2. **Test → Manually → Test → Run flow**, then **Done**. The run should succeed within seconds.
+
+   ![A successful test run](images/08-test-run.png)
+
 3. Open `unread.json` in OneDrive. It should look like this (shortened):
 
    ```json
@@ -155,8 +176,9 @@ It uses no network and no credentials of its own.
 | --- | --- |
 | Within your Outlook working hours | envelope and the number, `0` included |
 | Outside working hours | nothing |
-| Outlook is open | nothing: Outlook shows the real count itself |
+| Outlook is open (it came to the front since it started) | `…` instead of the number |
 | Outlook was just closed | `…` until the flow's next run, so a count from before you read your mail is never shown |
+| Outlook was started in the background by macOS and never shown | the number, unchanged |
 | The file has not changed for 20 minutes | the last number with `?` |
 | The file cannot be read, or reading it hangs for 30 seconds | `?` |
 
@@ -193,8 +215,10 @@ longer need it.
   ```bash
   log show --last 1h --predicate 'process == "macos-outlook-unread-menubar"'
   ```
-- **Nothing in the menu bar during working hours**: check the working hours in Outlook, that
-  Outlook is not running, and that the item is allowed in System Settings → Menu Bar.
+- **Nothing in the menu bar during working hours**: check the working hours in Outlook and that
+  the item is allowed in System Settings → Menu Bar.
+- **`…` does not go away**: the app waits for a flow run that started after you closed Outlook;
+  if none comes within 20 minutes it shows the last number with `?`. Check the flow's run history.
 - **The flow fails on the "Working hours" step**: check the address in the request body.
 
 ## Privacy
