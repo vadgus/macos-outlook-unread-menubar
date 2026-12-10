@@ -15,13 +15,14 @@ Step-by-step installation and configuration of `macos-outlook-unread-menubar`. T
 
 ## Requirements
 
-- macOS 13 or later.
+- macOS 14.5 or later, which the Swift 6 compiler of the Command Line Tools needs.
 - Xcode Command Line Tools: `xcode-select --install`. Only `swiftc` is used; Xcode itself is
   not needed.
 - OneDrive for Mac, signed in to your work or school account and syncing.
 - Power Automate (make.powerautomate.com) with the **Office 365 Outlook** and
-  **OneDrive for Business** connectors. Both are standard connectors included with Microsoft 365;
-  no premium license, app registration or admin consent is needed.
+  **OneDrive for Business** connectors. Both are standard connectors included with Microsoft 365,
+  so no premium license, app registration or admin consent is needed, as long as your
+  organization's policies allow Power Automate and these two connectors.
 
 ## 1. Create the data file in OneDrive
 
@@ -54,9 +55,10 @@ Microsoft Graph and writes them to `unread.json`. When finished it has four step
 
    ![Recurrence trigger settings](images/03-recurrence.png)
 
-Five minutes is how long the counter may lag behind after you read mail. A shorter interval
-works too (see [Cost](#cost)); if you change it, change `flowInterval` in `Sources/Core.swift` as well,
-so that the menu predicts the next check correctly.
+The counter can lag up to about seven minutes behind Outlook: the five-minute interval, then
+OneDrive's sync to the Mac and the app's once-a-minute read. A shorter interval works too (see
+[Cost](#cost)); if you change it, change `flowInterval` in `Sources/Core.swift` as well, so that the
+menu states the interval correctly.
 
 ### 2.2 Step "Working hours"
 
@@ -67,16 +69,18 @@ so that the menu predicts the next check correctly.
    - Method: `POST`
    - Advanced parameters → **Body**, with your own address in `schedules`:
      ```json
-     {"schedules": ["you@example.com"], "startTime": {"dateTime": "2026-01-01T00:00:00", "timeZone": "UTC"}, "endTime": {"dateTime": "2026-01-01T00:30:00", "timeZone": "UTC"}, "availabilityViewInterval": 30}
+     {"schedules": ["you@example.com"], "startTime": {"dateTime": "2000-01-01T00:00:00", "timeZone": "UTC"}, "endTime": {"dateTime": "2000-01-01T00:05:00", "timeZone": "UTC"}, "availabilityViewInterval": 5}
      ```
    - Content-Type: `application/json`
 
 ![Working hours step](images/04-working-hours.png)
 
 The answer carries your working days, start and end time and time zone, as set in Outlook
-(Calendar → Work hours). The direct endpoint `/me/mailboxSettings` is refused by this connector;
-`getSchedule` is allowed. The fixed half-hour window in the past only keeps the answer small and
-does not affect the working hours.
+(Calendar → Work hours). The connector refuses the direct endpoint `/me/mailboxSettings`
+and accepts `getSchedule`. Working hours are independent of the requested window.
+The answer's `scheduleItems` array is empty unless a calendar event overlaps 00:00–00:05 UTC
+on 1 January 2000. If one does, **Update file** copies its returned details, which can include
+the subject and location, into `unread.json`.
 
 ### 2.3 Step "Unread"
 
@@ -85,6 +89,7 @@ does not affect the working hours.
 3. Parameters:
    - URI: `https://graph.microsoft.com/v1.0/me/mailFolders/inbox?$select=unreadItemCount`
    - Method: `GET`
+   - Content-Type: `application/json`
 
 ![Unread step](images/05-unread.png)
 
@@ -96,16 +101,19 @@ does not affect the working hours.
 3. **File Content**: type the text below and insert the three values where marked:
 
    ```
-   {"unread": [Unread → Body], "checked": "[utcNow()]", "workingHours": [Working hours → Body]}
+   {"unread": [Unread → Body], "checked": "[trigger()?['startTime']]", "workingHours": [Working hours → Body]}
    ```
 
    - `[Unread → Body]` and `[Working hours → Body]`: click the lightning icon (dynamic content)
      and choose **Body** under the step of that name.
-   - `[utcNow()]`: click the **fx** icon, type `utcNow()`, click **Add**.
+   - `[trigger()?['startTime']]`: click the **fx** icon, type `trigger()?['startTime']`, click
+     **Add**. The field then shows it as `trigger()`. This is the time the run started, before
+     the count was read. After you quit Outlook the app waits for a start time later than both
+     the quit and the latest flow start it had already accepted.
 
    ![Lightning picker with the Body of Unread and Working hours](images/07-dynamic-content.png)
 
-   The step when finished (your file shows in **File**):
+   The step when finished. **File** shows your file; it is blanked in this picture:
 
    ![Update file step](images/06-update-file.png)
 
@@ -129,10 +137,10 @@ Notes on the designer:
    ```json
    {
      "unread": {"unreadItemCount": 3, "...": "..."},
-     "checked": "2026-12-10T09:05:27.6818301Z",
+     "checked": "2026-01-15T08:00:03.1234567Z",
      "workingHours": {"value": [{"workingHours": {
        "daysOfWeek": ["monday", "tuesday", "wednesday", "thursday", "friday"],
-       "startTime": "09:00:00.0000000", "endTime": "18:00:00.0000000",
+       "startTime": "08:30:00.0000000", "endTime": "17:30:00.0000000",
        "timeZone": {"name": "W. Europe Standard Time"}}}]}
    }
    ```
@@ -161,11 +169,26 @@ easy to recognise later.
    - builds `~/Applications/macos-outlook-unread-menubar.app` with `swiftc` and signs it locally;
    - writes the LaunchAgent `~/Library/LaunchAgents/local.macos-outlook-unread-menubar.plist`,
      which passes the path to the app and starts it at every login;
-   - starts the app.
+   - allows up to 40 seconds to verify that the app started and print its first OneDrive result.
+     If the app has started and the read is still pending, the installer reports that it is
+     waiting for OneDrive. Click **Allow** if macOS asks for access.
 3. macOS asks whether `macos-outlook-unread-menubar` may access files managed by OneDrive.
-   Click **Allow**; without it the app cannot read the file. Until the question is answered the
-   menu bar shows `?` with "Waiting for OneDrive".
-4. Within a minute the envelope and the number appear, during your working hours.
+   Click **Allow** so the app can read the file. If the read takes 30 seconds, `--status`
+   reports "Waiting for OneDrive". If you clicked **Don't Allow**, see
+   [Troubleshooting](#troubleshooting).
+4. Within a minute the envelope and the number appear, during your working hours. If the flow
+   has not run yet, the item shows `?` with "Waiting for the first run of the flow". To check
+   from the terminal at any time:
+
+   ```bash
+   ~/Applications/macos-outlook-unread-menubar.app/Contents/MacOS/macos-outlook-unread-menubar --status
+   ```
+
+   It prints what the menu bar shows. Exit code 0 means the data is healthy. Code 1 means the
+   app has no current heartbeat (missing, older than three minutes or dated in the future).
+   Code 2 means the app is running and its data is pending, unreadable, incomplete, at least
+   20 minutes old or more than five minutes ahead of the Mac clock. It also reports a wait of
+   20 minutes for a new count after Outlook quits. These checks also apply outside working hours.
 
 The app has no Dock icon and no window, so it does not appear in the Dock or in app switchers.
 It uses no network and no credentials of its own.
@@ -176,14 +199,17 @@ It uses no network and no credentials of its own.
 | --- | --- |
 | Within your Outlook working hours | envelope and the number, `0` included |
 | Outside working hours | nothing |
-| Outlook is open (it came to the front since it started) | `…` instead of the number |
-| Outlook was just closed | `…` until the flow's next run, so a count from before you read your mail is never shown |
+| Outlook is running (it came to the front since it started) | `…` instead of the number |
+| Outlook was just quit | `…` until a run starts later than both the quit time and the latest run already seen at quit. After 20 minutes without one, the last number with `?` |
 | Outlook was started in the background by macOS and never shown | the number, unchanged |
 | The file has not changed for 20 minutes | the last number with `?` |
 | The file cannot be read, or reading it hangs for 30 seconds | `?` |
 
-Clicking the item opens a menu with the time of the last check and of the next one,
-**Open Outlook** and **Quit**. Quit lasts until the next login.
+Closing Outlook's window does not quit Outlook, so the item keeps `…`; quit Outlook with ⌘Q.
+
+Clicking the item opens a menu with the time of the last check ("Checked at 09:40 · updates
+every 5 min", in the 12- or 24-hour format set in macOS), **Open Outlook** (when Outlook is
+installed) and **Quit**. Quit lasts until the next login.
 
 The app reads the synced file once a minute and after the Mac wakes. A refresh or a frequency
 setting in the menu is not possible: the schedule lives in the cloud flow, and the app
@@ -192,7 +218,8 @@ deliberately has no access to Microsoft 365.
 ## Updating and removing
 
 To update, pull and run `install.sh` again with the same path. The app is signed locally, so
-macOS treats every new build as a new app and asks for OneDrive file access again.
+macOS treats every new build as a new app and asks for OneDrive file access again. The installed
+version: `…/macos-outlook-unread-menubar --version`, or **Get Info** on the app in Finder.
 
 To remove the app and its LaunchAgent:
 
@@ -205,28 +232,45 @@ longer need it.
 
 ## Troubleshooting
 
+Start with `--status` (see step 3.4): it prints what the app shows and why.
+
 - **`?` after the number**: the file has not changed for 20 minutes. Open the flow's run history
   in Power Automate. If a connection expired (after a password change, for example), fix it under
   **Connections**; the flow resumes on its own.
-- **`?` alone**: the menu says why. "Waiting for OneDrive" means macOS is still asking for file
-  access or OneDrive is offline; "Cannot read the file" usually means a wrong path was given to
-  `install.sh`. Details are in the app's log:
+- **`?` alone**: the menu says why. "Waiting for OneDrive" means reading the file has taken more
+  than 30 seconds: macOS is still asking for file access, or OneDrive is offline or still
+  downloading. A read that hangs for 10 minutes makes the app restart itself. "The file is not there" means a wrong path was given to `install.sh`. Details
+  are in the app's log:
 
   ```bash
   log show --last 1h --predicate 'process == "macos-outlook-unread-menubar"'
   ```
+- **"No access to OneDrive files"**: **Don't Allow** was clicked. Let macOS ask again and click
+  **Allow**:
+
+  ```bash
+  tccutil reset FileProviderDomain local.macos-outlook-unread-menubar
+  ./install.sh "<path to unread.json>"
+  ```
 - **Nothing in the menu bar during working hours**: check the working hours in Outlook and that
   the item is allowed in System Settings → Menu Bar.
-- **`…` does not go away**: the app waits for a flow run that started after you closed Outlook;
-  if none comes within 20 minutes it shows the last number with `?`. Check the flow's run history.
+- **`…` does not go away**: Outlook is still running; closing its window is not enough, quit it
+  with ⌘Q. The next count must come from a flow run that started after the quit and later than
+  the last run the app had already seen. After 20 minutes without one, the app shows the last
+  number with `?`. Check the flow's run history. If the Mac clock was far ahead when you quit,
+  correct it, bring Outlook to the front and quit it again. The next flow run can then clear
+  the wait.
 - **The flow fails on the "Working hours" step**: check the address in the request body.
 
 ## Privacy
 
 The flow runs inside your Microsoft 365 tenant under your own account. `unread.json` holds the
-unread count, the time of the run, your working hours, your address (as `scheduleId`) and the
-Inbox folder id; it stays in your OneDrive. The menu bar app reads that one file and sends
-nothing anywhere.
+unread count, the time of the run, your working hours, your address (as `scheduleId`), your
+account's object id and the Inbox folder id. Mail messages stay in Outlook. The flow writes the
+whole **Working hours** response to OneDrive, including any event details returned for
+00:00–00:05 UTC on 1 January 2000. If an event overlaps that window, its subject and location
+may appear in `scheduleItems`. Otherwise the file contains no calendar events. The menu bar
+app reads that one file and sends nothing anywhere.
 
 ## Cost
 

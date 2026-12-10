@@ -3,10 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -29,7 +34,19 @@ jobs:
         run: ./test.sh
 
       - name: Build the app
-        run: swiftc -O -swift-version 5 -o .build/macos-outlook-unread-menubar Sources/*.swift
+        run: swiftc -O -swift-version 6 -warnings-as-errors -o .build/macos-outlook-unread-menubar Sources/*.swift
+
+      - name: Try the command line
+        run: |
+          app=.build/macos-outlook-unread-menubar
+          $app --version
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          printf '{"unread": {"unreadItemCount": 2}, "checked": "%s", "workingHours": {"value": [{"workingHours": {"daysOfWeek": ["monday"], "startTime": "09:00:00.0000000", "endTime": "18:00:00.0000000", "timeZone": {"name": "W. Europe Standard Time"}}}]}}' "$now" > .build/unread.json
+          $app --check .build/unread.json
+          # No app has run on the runner, so --status must say so and exit 1.
+          result=0
+          $app --status || result=$?
+          test "$result" -eq 1
 
       - name: Check the scripts
-        run: zsh -n install.sh uninstall.sh test.sh
+        run: for script in install.sh uninstall.sh test.sh Tests/*.sh; do zsh -n "$script"; done
