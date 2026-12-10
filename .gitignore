@@ -1,3 +1,6 @@
 .DS_Store
 *.app/
 .build/
+unread.json
+status.json
+CLAUDE.local.md

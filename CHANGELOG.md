@@ -4,7 +4,8 @@
 
 First release.
 
-- Menu bar counter of unread Outlook Inbox messages, shown during the working hours set in Outlook.
+- Menu bar counter of unread Outlook Inbox messages, shown during the working hours returned by
+  Microsoft Graph.
 - Data comes from a Power Automate flow that writes `unread.json` to OneDrive every five minutes;
   no app registration or admin consent needed.
 - `…` while Outlook is in use and until fresh data arrives after it is quit; background launches
@@ -18,6 +19,9 @@ First release.
 
 Known limitations:
 
+- Microsoft Graph's `getSchedule` returns one start and end time for all working days.
+  Per-day working hours set in Outlook are not supported. Check the returned working hours in
+  `unread.json` after the test run, before installing.
 - If `install.sh` is killed with SIGKILL during an update, the LaunchAgent can remain stopped
   and the previous app and plist can remain in their backup directories. Run `install.sh` again
   with the same data path to reinstall from the sources.

@@ -40,8 +40,9 @@ confirm each step (or share a screenshot of the step, cropped to the Power Autom
 
 ## 1. Data file
 
-Any OneDrive folder named `macos-outlook-unread-menubar` with a file `unread.json` containing `{}`.
-On the Mac it is synced to
+Use a private OneDrive folder named `macos-outlook-unread-menubar` with a file `unread.json`
+containing `{}`. In **Manage access**, check that neither the folder nor the file is shared.
+The flow writes the mailbox address and IDs to `unread.json`. On the Mac it is synced to
 `~/Library/CloudStorage/OneDrive-<Organization>/…/macos-outlook-unread-menubar/unread.json`.
 
 Your terminal may get *Operation not permitted* under `~/Library/CloudStorage`: macOS protects
@@ -64,6 +65,9 @@ the last start accepted before the quit. **Update file** copies the
 whole **Working hours** response. It contains no calendar events unless an event overlaps those
 five minutes. An overlapping event's subject or location may reach OneDrive.
 
+Microsoft Graph's `getSchedule` returns one start and end time for all working days.
+Per-day working hours set in Outlook are not supported.
+
 Known pitfalls of the Power Automate designer:
 
 - Insert step outputs with the lightning (dynamic content) picker. Hand-typed `body('…')` with the
@@ -76,7 +80,8 @@ Known pitfalls of the Power Automate designer:
 - The Office 365 Outlook *Send an HTTP request* action refuses `/me/mailboxSettings`; that is why
   the working hours come from `getSchedule`.
 
-Check: the test run succeeds and `unread.json` in OneDrive looks like the example in
+After the test run succeeds, check the working days, start and end time, and time zone returned
+in `unread.json` before installing. See the example in
 [docs/setup.md §2.5](docs/setup.md#25-save-and-test).
 
 ## 3. Install
@@ -119,9 +124,8 @@ to `main` directly. A pull request is merged only when CI is green.
   line. `Tests/`: plain Swift tests and installer tests with a fake `launchctl`, all run by `./test.sh`
   (no XCTest, no Xcode).
 - Swift 6 language mode everywhere; keep builds free of warnings.
-- After a change: `./test.sh`, then `./install.sh` with the same path. Every new build is signed
-  locally, so macOS asks for OneDrive access again.
-- The GitHub repository uses SHA-256 object names; CI checks it out by hand because
-  `actions/checkout` cannot.
+- Run `./test.sh` for every change. Reinstall the live app only when the person asks for a live
+  test. Every new build is signed locally, so macOS asks for OneDrive access again.
+- CI checks out this SHA-256 repository with `actions/checkout` v6.0.3.
 - A pull request that changes behaviour bumps `appVersion` in `Sources/Core.swift` and adds a
   `CHANGELOG.md` entry; after the merge, tag the merge commit `vX.Y.Z` and publish a release.
